@@ -38,9 +38,12 @@ const els = {
   camOpacity: document.getElementById("cam-opacity"),
   camOpacityVal: document.getElementById("cam-opacity-val"),
   opacityControl: document.getElementById("opacity-control"),
+  uploadAnotherBtn: document.getElementById("upload-another-btn"),
   resetBtn: document.getElementById("reset-btn"),
   sampleFilters: document.getElementById("sample-filters"),
   samplesGrid: document.getElementById("samples-grid"),
+  addSampleBtn: document.getElementById("add-sample-btn"),
+  sampleFileInput: document.getElementById("sample-file-input"),
   imageMeta: document.getElementById("image-meta"),
   resultEmpty: document.getElementById("result-empty"),
   resultContent: document.getElementById("result-content"),
@@ -127,6 +130,17 @@ function bindEvents() {
     if (file) handleFile(file);
   });
 
+  ["dragenter", "dragover"].forEach((evt) => {
+    els.viewerCanvas.addEventListener(evt, (e) => {
+      e.preventDefault();
+    });
+  });
+  els.viewerCanvas.addEventListener("drop", (e) => {
+    e.preventDefault();
+    const file = e.dataTransfer?.files?.[0];
+    if (file) handleFile(file);
+  });
+
   window.addEventListener("paste", (e) => {
     const item = Array.from(e.clipboardData?.items || []).find((i) =>
       i.type.startsWith("image/")
@@ -152,6 +166,21 @@ function bindEvents() {
     els.camOpacityVal.textContent = `%${e.target.value}`;
     els.gradcamOverlay.style.opacity = state.camOpacity;
     els.gradcamOverlayCopy.style.opacity = state.camOpacity;
+  });
+
+  els.uploadAnotherBtn.addEventListener("click", () => {
+    els.fileInput.click();
+  });
+
+  els.addSampleBtn.addEventListener("click", () => {
+    els.sampleFileInput.click();
+  });
+
+  els.sampleFileInput.addEventListener("change", async (e) => {
+    const files = Array.from(e.target.files || []);
+    if (!files.length) return;
+    await uploadUserSamples(files);
+    els.sampleFileInput.value = "";
   });
 
   els.resetBtn.addEventListener("click", () => {
@@ -201,10 +230,10 @@ async function checkHealth() {
   try {
     const res = await fetch("/api/health");
     const data = await res.json();
-    els.deviceLabel.textContent = `${data.device} HAZIR`;
+    els.deviceLabel.textContent = `Hazır (${data.device})`;
     els.statusPill.classList.remove("is-error");
   } catch {
-    els.deviceLabel.textContent = "BAĞLANTI YOK";
+    els.deviceLabel.textContent = "Bağlantı yok";
     els.statusPill.classList.add("is-error");
   }
 }
@@ -379,6 +408,41 @@ function renderHistory() {
     });
     els.historyStrip.appendChild(btn);
   });
+}
+
+async function uploadUserSamples(files) {
+  const group = state.sampleFilter === "Beyaz Zemin" ? "beyaz" : "ortam";
+  const prevText = els.addSampleBtn.textContent;
+  els.addSampleBtn.disabled = true;
+  els.addSampleBtn.textContent = "Ekleniyor...";
+
+  let lastUploaded = null;
+  try {
+    for (const file of files) {
+      const form = new FormData();
+      form.append("file", file);
+      form.append("group", group);
+      const res = await fetch("/api/samples/upload", { method: "POST", body: form });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.detail || "Yükleme hatası");
+      }
+      const data = await res.json();
+      lastUploaded = data.sample;
+    }
+    await loadSamples();
+    if (lastUploaded) {
+      const tiles = Array.from(els.samplesGrid.querySelectorAll(".sample-tile"));
+      const match = tiles.find((t) => t.title.endsWith(`— ${lastUploaded.name}`));
+      if (match) match.click();
+    }
+  } catch (err) {
+    console.error("Örnek eklenemedi:", err);
+    els.imageMeta.textContent = err.message || "Örnek eklenemedi";
+  } finally {
+    els.addSampleBtn.disabled = false;
+    els.addSampleBtn.textContent = prevText;
+  }
 }
 
 async function loadSamples() {

@@ -225,6 +225,14 @@ app.add_middleware(
 )
 
 
+@app.middleware("http")
+async def disable_static_cache(request, call_next):
+    response = await call_next(request)
+    if request.url.path == "/" or request.url.path.startswith("/static/"):
+        response.headers["Cache-Control"] = "no-store, must-revalidate"
+    return response
+
+
 @app.on_event("startup")
 def startup_event():
     load_models()
@@ -342,6 +350,56 @@ def list_samples():
                 )
 
     return {"samples": items}
+
+
+@app.post("/api/samples/upload")
+async def upload_sample(
+    file: UploadFile = File(...),
+    group: str = Form("ortam"),
+):
+    valid_ext = {".jpg", ".jpeg", ".png", ".webp"}
+    orig_name = Path(file.filename or "foto.jpg").name
+    stem = Path(orig_name).stem or "foto"
+    suffix = Path(orig_name).suffix.lower()
+    if suffix not in valid_ext:
+        raise HTTPException(
+            status_code=400,
+            detail="Desteklenmeyen dosya formatı. JPG, PNG veya WEBP yükleyin.",
+        )
+
+    raw = await file.read()
+    try:
+        Image.open(io.BytesIO(raw)).verify()
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Geçersiz görsel dosyası: {exc}")
+
+    if group == "beyaz":
+        target_dir = SAMPLES_WHITE_DIR
+        group_label = "Beyaz Zemin"
+        url_prefix = "/samples/beyaz"
+    else:
+        target_dir = SAMPLES_ENV_DIR
+        group_label = "Doğal Ortam"
+        url_prefix = "/samples/ortam"
+
+    target_dir.mkdir(parents=True, exist_ok=True)
+    safe_stem = "".join(c if c.isalnum() or c in "-_" else "_" for c in stem).strip("_") or "foto"
+    target_name = f"{safe_stem}{suffix}"
+    target_path = target_dir / target_name
+    counter = 1
+    while target_path.exists():
+        target_name = f"{safe_stem}_{counter}{suffix}"
+        target_path = target_dir / target_name
+        counter += 1
+
+    target_path.write_bytes(raw)
+    return {
+        "sample": {
+            "name": target_name,
+            "group": group_label,
+            "url": f"{url_prefix}/{target_name}",
+        }
+    }
 
 
 @app.get("/api/metrics")
