@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Atık Sınıflandırıcı — ResNet-18</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <span></span><span></span><span></span><span></span>
+        </div>
+        <div class="brand-text">
+          <span class="brand-title">ATIK SINIFLANDIRICI</span>
+          <span class="brand-sub">ResNet-18 · 6 Sınıf</span>
+        </div>
+      </div>
+
+      <nav class="nav-tabs" role="tablist" aria-label="Görünümler">
+        <button class="nav-tab is-active" data-view="classify" role="tab" aria-selected="true">
+          Sınıflandır
+        </button>
+        <button class="nav-tab" data-view="metrics" role="tab" aria-selected="false">
+          Model &amp; Metrikler
+        </button>
+      </nav>
+
+      <div class="status-pill" id="status-pill" title="Sunucu ve donanım durumu">
+        <span class="status-dot"></span>
+        <span class="mono" id="device-label">BAĞLANIYOR</span>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- VIEW 1: CLASSIFIER WORKBENCH -->
+    <section id="view-classify" class="view is-active">
+      <div class="workbench">
+        <!-- LEFT COLUMN: INPUT & GRAD-CAM -->
+        <div class="pane pane-left">
+          <div class="pane-header">
+            <span class="pane-label">GÖRSEL GİRDİSİ</span>
+            <div class="segmented" id="model-selector" role="group" aria-label="Model seçimi">
+              <button class="seg-btn is-active" data-model="finetune">
+                Fine-Tuned <span class="mono muted">%93.6</span>
+              </button>
+              <button class="seg-btn" data-model="feature">
+                Feature Ext. <span class="mono muted">%78.8</span>
+              </button>
+              <button class="seg-btn" data-model="both">
+                Karşılaştır (A/B)
+              </button>
+            </div>
+          </div>
+
+          <div class="stage-card">
+            <!-- Empty Dropzone -->
+            <div class="dropzone" id="dropzone" tabindex="0" role="button" aria-label="Görsel yükle veya sürükle bırak">
+              <input type="file" id="file-input" accept="image/*" hidden />
+              <div class="dropzone-inner">
+                <svg class="upload-icon" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                  <polyline points="17 8 12 3 7 8" />
+                  <line x1="12" y1="3" x2="12" y2="15" />
+                </svg>
+                <p class="drop-title">Atık fotoğrafı yükleyin veya sürükleyin</p>
+                <p class="drop-hint">JPG, PNG, WEBP · Panodan yapıştırmak için <kbd>⌘V</kbd> / <kbd>Ctrl+V</kbd></p>
+                <button type="button" class="btn-primary" id="browse-btn">Dosya Seç</button>
+              </div>
+            </div>
+
+            <!-- Active Image + Grad-CAM Viewer -->
+            <div class="viewer is-hidden" id="viewer">
+              <div class="viewer-canvas" id="viewer-canvas">
+                <div class="image-frame" id="frame-primary">
+                  <img id="preview-img" alt="Yüklenen atık görseli" />
+                  <img id="gradcam-overlay" class="gradcam-layer" alt="Grad-CAM ısı haritası" />
+                  <span class="frame-tag mono" id="frame-tag-primary">ORİJİNAL</span>
+                </div>
+                <div class="image-frame is-hidden" id="frame-secondary">
+                  <img id="preview-img-copy" alt="Grad-CAM karşılaştırma" />
+                  <img id="gradcam-overlay-copy" class="gradcam-layer" alt="Grad-CAM ısı haritası" />
+                  <span class="frame-tag mono">GRAD-CAM</span>
+                </div>
+                <div class="loading-scrim is-hidden" id="loading-scrim">
+                  <div class="spinner"></div>
+                  <span class="mono">ANALİZ EDİLİYOR...</span>
+                </div>
+              </div>
+
+              <div class="viewer-toolbar">
+                <div class="segmented segmented-sm" id="cam-mode">
+                  <button class="seg-btn" data-cam="original">Orijinal</button>
+                  <button class="seg-btn is-active" data-cam="overlay">Grad-CAM</button>
+                  <button class="seg-btn" data-cam="side">Yan Yana</button>
+                </div>
+
+                <label class="opacity-control" id="opacity-control">
+                  <span class="mono muted">Yoğunluk</span>
+                  <input type="range" id="cam-opacity" min="0" max="100" value="65" />
+                  <span class="mono" id="cam-opacity-val">%65</span>
+                </label>
+
+                <button type="button" class="btn-ghost" id="reset-btn">Yeni Görsel</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Sample Gallery from Workspace -->
+          <div class="samples-section">
+            <div class="samples-header">
+              <span class="pane-label">HAZIR TEST ÖRNEKLERİ</span>
+              <div class="filter-pills" id="sample-filters">
+                <button class="pill is-active" data-filter="all">Tümü</button>
+                <button class="pill" data-filter="Beyaz Zemin">Beyaz Zemin</button>
+                <button class="pill" data-filter="Doğal Ortam">Doğal Ortam</button>
+              </div>
+            </div>
+            <div class="samples-grid" id="samples-grid">
+              <!-- Populated by JS -->
+            </div>
+          </div>
+        </div>
+
+        <!-- RIGHT COLUMN: DIAGNOSTICS & PROBABILITIES -->
+        <div class="pane pane-right">
+          <div class="pane-header">
+            <span class="pane-label">SINIFLANDIRMA SONUCU</span>
+            <span class="mono muted" id="image-meta">—</span>
+          </div>
+
+          <!-- Empty State -->
+          <div class="result-empty" id="result-empty">
+            <p class="empty-title">Sonuç bekleniyor</p>
+            <p class="empty-desc">
+              Sol taraftan bir fotoğraf yükleyin veya hazır test örneklerinden birine tıklayın.
+              Model 6 atık sınıfı için olasılık dağılımını ve Grad-CAM odak haritasını hesaplayacaktır.
+            </p>
+            <div class="class-legend">
+              <span class="legend-item"><i style="background:#9A6B3A"></i>Karton</span>
+              <span class="legend-item"><i style="background:#0F766E"></i>Cam</span>
+              <span class="legend-item"><i style="background:#475569"></i>Metal</span>
+              <span class="legend-item"><i style="background:#2563EB"></i>Kağıt</span>
+              <span class="legend-item"><i style="background:#D97706"></i>Plastik</span>
+              <span class="legend-item"><i style="background:#DC2626"></i>Evsel Atık</span>
+            </div>
+          </div>
+
+          <!-- Active Prediction Content -->
+          <div class="result-content is-hidden" id="result-content">
+            <!-- Primary Prediction Card -->
+            <div class="card prediction-card">
+              <div class="pred-top">
+                <div class="pred-badge" id="pred-badge">
+                  <span class="color-dot" id="pred-dot"></span>
+                  <span id="pred-model-name" class="mono">FINETUNE</span>
+                </div>
+                <span class="mono muted" id="pred-latency">— ms</span>
+              </div>
+
+              <div class="pred-main">
+                <div>
+                  <h1 class="pred-class" id="pred-tr">—</h1>
+                  <p class="pred-en mono" id="pred-en">—</p>
+                </div>
+                <div class="pred-conf-wrap">
+                  <span class="pred-conf mono" id="pred-conf">—%</span>
+                  <span class="conf-label">Güven Skoru</span>
+                </div>
+              </div>
+
+              <div class="guidance-box">
+                <div class="guidance-bin" id="pred-bin">—</div>
+                <p class="guidance-note" id="pred-note">—</p>
+              </div>
+            </div>
+
+            <!-- A/B Comparison Card (only in 'both' mode) -->
+            <div class="card ab-card is-hidden" id="ab-card">
+              <div class="card-title-row">
+                <span class="pane-label">MODEL KARŞILAŞTIRMASI (A/B)</span>
+                <span class="mono muted" id="ab-agreement">—</span>
+              </div>
+              <div class="ab-grid" id="ab-grid"></div>
+            </div>
+
+            <!-- 6-Class Probability Distribution -->
+            <div class="card probs-card">
+              <div class="card-title-row">
+                <span class="pane-label">SINIF OLASILIK DAĞILIMI</span>
+                <span class="mono muted">Softmax</span>
+              </div>
+              <div class="probs-list" id="probs-list"></div>
+            </div>
+
+            <!-- Session History -->
+            <div class="card history-card is-hidden" id="history-card">
+              <div class="card-title-row">
+                <span class="pane-label">OTURUM GEÇMİŞİ</span>
+                <button type="button" class="btn-text" id="clear-history-btn">Temizle</button>
+              </div>
+              <div class="history-strip" id="history-strip"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- VIEW 2: MODEL & METRICS -->
+    <section id="view-metrics" class="view">
+      <div class="metrics-layout">
+        <div class="kpi-grid" id="kpi-grid">
+          <div class="kpi-card">
+            <span class="kpi-label">Fine-Tuned En İyi Val</span>
+            <span class="kpi-value mono" id="kpi-finetune">—</span>
+            <span class="kpi-sub">Deney 2 · Tüm katmanlar</span>
+          </div>
+          <div class="kpi-card">
+            <span class="kpi-label">Feature Ext. En İyi Val</span>
+            <span class="kpi-value mono" id="kpi-feature">—</span>
+            <span class="kpi-sub">Deney 1 · Sadece FC katmanı</span>
+          </div>
+          <div class="kpi-card">
+            <span class="kpi-label">Mimari &amp; Girdi</span>
+            <span class="kpi-value mono">ResNet-18</span>
+            <span class="kpi-sub">224×224 RGB · ImageNet</span>
+          </div>
+          <div class="kpi-card">
+            <span class="kpi-label">Hedef Sınıflar</span>
+            <span class="kpi-value mono">6 Sınıf</span>
+            <span class="kpi-sub">Karton, Cam, Metal, Kağıt, Plastik, Çöp</span>
+          </div>
+        </div>
+
+        <div class="card chart-card">
+          <div class="card-title-row">
+            <div>
+              <span class="pane-label">EĞİTİM GEÇMİŞİ (10 EPOCH)</span>
+              <p class="chart-desc">gecmis_finetune.json ve gecmis_feature.json verilerinden canlı çizim</p>
+            </div>
+            <div class="segmented segmented-sm" id="chart-metric-toggle">
+              <button class="seg-btn is-active" data-metric="acc">Doğruluk (Accuracy)</button>
+              <button class="seg-btn" data-metric="loss">Kayıp (Loss)</button>
+            </div>
+          </div>
+          <div class="chart-wrap" id="chart-wrap"></div>
+          <div class="chart-legend">
+            <span><i class="dot-ft"></i>Fine-Tuned Val</span>
+            <span><i class="dot-ft-tr"></i>Fine-Tuned Train</span>
+            <span><i class="dot-fe"></i>Feature Ext. Val</span>
+          </div>
+        </div>
+
+        <div class="reports-section">
+          <div class="pane-header">
+            <span class="pane-label">RAPOR GÖRSELLERİ (rapor_gorselleri/)</span>
+          </div>
+          <div class="reports-grid" id="reports-grid"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Lightbox Modal for Report Images -->
+  <div class="lightbox is-hidden" id="lightbox" role="dialog" aria-modal="true">
+    <div class="lightbox-backdrop" id="lightbox-backdrop"></div>
+    <div class="lightbox-content">
+      <div class="lightbox-bar">
+        <span class="mono" id="lightbox-title"></span>
+        <button type="button" class="btn-ghost" id="lightbox-close">Kapat</button>
+      </div>
+      <img id="lightbox-img" alt="Rapor görseli" />
+    </div>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
