@@ -5,3 +5,6 @@ uvicorn
 pillow
 python-multipart
 numpy
+matplotlib
+scikit-learn
+gradio
